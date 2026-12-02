@@ -1,0 +1,9 @@
+services:
+  web:
+    environment:
+      DJANGO_DEBUG: "1"
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+      - books_data:/app/data/books
+      - static_volume:/app/staticfiles

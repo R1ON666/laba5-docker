@@ -1,0 +1,122 @@
+{% extends "library/base.html" %}
+{% block title %}Книги{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+  <h1 class="h3 mb-0">Книги</h1>
+  <ul class="nav nav-pills">
+    <li class="nav-item"><a class="nav-link {% if source == 'db' %}active{% endif %}" href="{% url 'index' %}?source=db">База данных</a></li>
+    <li class="nav-item"><a class="nav-link {% if source == 'files' %}active{% endif %}" href="{% url 'index' %}?source=files">JSON-файлы</a></li>
+  </ul>
+</div>
+
+{% if source == "files" %}
+  {% include "library/_files_list.html" %}
+{% else %}
+  <div id="db-app" data-search-url="{% url 'book_search' %}" data-csrf="{{ csrf_token }}">
+    <div class="input-group mb-3">
+      <span class="input-group-text">&#128269;</span>
+      <input type="search" id="search-input" class="form-control" maxlength="100" autocomplete="off"
+             placeholder="Поиск по названию, автору, ISBN, жанру, описанию">
+    </div>
+    <p class="text-muted small">Найдено книг: <span id="counter">{{ total_books }}</span></p>
+    <div class="card shadow-sm"><div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light"><tr><th>Название</th><th>Автор</th><th>Год</th><th>ISBN</th><th>Жанр</th><th>Стр.</th><th></th></tr></thead>
+        <tbody id="db-rows">{% include "library/_db_rows.html" %}</tbody>
+      </table>
+    </div></div>
+  </div>
+
+  <div class="modal fade" id="delete-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog"><div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5">Удалить книгу?</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+      </div>
+      <div class="modal-body">Книга «<span id="delete-title"></span>» будет удалена из базы данных без возможности восстановления.</div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+        <button type="button" class="btn btn-danger" id="delete-confirm">Удалить</button>
+      </div>
+    </div></div>
+  </div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if source == "db" %}
+<script>
+(function () {
+  const app = document.getElementById("db-app");
+  const input = document.getElementById("search-input");
+  const tbody = document.getElementById("db-rows");
+  const counter = document.getElementById("counter");
+  const alerts = document.getElementById("alerts");
+  let timer = null, controller = null;
+
+  function showAlert(text, type) {
+    const div = document.createElement("div");
+    div.className = "alert alert-" + type + " alert-dismissible fade show";
+    div.setAttribute("role", "alert");
+    div.appendChild(document.createTextNode(text));
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "btn-close";
+    close.setAttribute("data-bs-dismiss", "alert");
+    div.appendChild(close);
+    alerts.prepend(div);
+  }
+
+  async function search() {
+    if (controller) controller.abort();          // отменяем устаревший запрос
+    controller = new AbortController();
+    try {
+      const url = app.dataset.searchUrl + "?q=" + encodeURIComponent(input.value.trim());
+      const response = await fetch(url, {headers: {"X-Requested-With": "XMLHttpRequest"}, signal: controller.signal});
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      tbody.innerHTML = data.html;               // HTML собран на сервере с автоэкранированием
+      counter.textContent = data.count;
+    } catch (err) {
+      if (err.name !== "AbortError") showAlert("Не удалось выполнить поиск. Попробуйте ещё раз.", "danger");
+    }
+  }
+
+  input.addEventListener("input", function () {  // debounce 300 мс
+    clearTimeout(timer);
+    timer = setTimeout(search, 300);
+  });
+
+  // --- удаление: модальное подтверждение + AJAX POST с CSRF-токеном ---
+  const modal = new bootstrap.Modal(document.getElementById("delete-modal"));
+  let deleteUrl = null;
+
+  tbody.addEventListener("click", function (event) {   // делегирование: строки перерисовываются поиском
+    const button = event.target.closest("[data-delete-url]");
+    if (!button) return;
+    deleteUrl = button.dataset.deleteUrl;
+    document.getElementById("delete-title").textContent = button.dataset.title;
+    modal.show();
+  });
+
+  document.getElementById("delete-confirm").addEventListener("click", async function () {
+    if (!deleteUrl) return;
+    try {
+      const response = await fetch(deleteUrl, {
+        method: "POST",
+        headers: {"X-CSRFToken": app.dataset.csrf, "X-Requested-With": "XMLHttpRequest"},
+      });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
+      showAlert(data.message, "success");
+    } catch (err) {
+      showAlert("Не удалось удалить книгу. Обновите страницу и попробуйте ещё раз.", "danger");
+    }
+    deleteUrl = null;
+    modal.hide();
+    search();                                          // обновляем таблицу и счётчик
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

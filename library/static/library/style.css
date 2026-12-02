@@ -1,0 +1,13 @@
+/* Пользовательские стили библиотеки (собираются через collectstatic в staticfiles_volume) */
+body {
+  min-height: 100vh;
+}
+
+.navbar-brand {
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.table td, .table th {
+  vertical-align: middle;
+}
